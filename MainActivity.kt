@@ -16,16 +16,14 @@ class MainActivity : AppCompatActivity() {
     private var isRunning = false
     private var thread: Thread? = null
 
-    // Audio Config
     private val sampleRate = 44100
     private val channelConfigIn = AudioFormat.CHANNEL_IN_MONO
     private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
     private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
 
-    // DSP Volatiles
-    @Volatile private var gateThreshold = 1000.0 // RMS Threshold
-    @Volatile private var inputGain = 1.0f       // Gain multiplier
-    @Volatile private var lpfAlpha = 0.5f       // Smoothing factor (0.1 = heavy filter, 1.0 = no filter)
+    @Volatile private var gateThreshold = 1000.0
+    @Volatile private var inputGain = 1.0f       
+    @Volatile private var lpfAlpha = 0.5f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +71,6 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(btnStart)
 
-        // Threshold Seekbar
         layout.addView(createLabel("Soglia Gate (Anti-Eco / Larsen)"))
         val sbThreshold = SeekBar(this).apply {
             max = 5000
@@ -86,7 +83,6 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(sbThreshold)
 
-        // Gain Seekbar
         layout.addView(createLabel("Volume Input (Guadagno)"))
         val sbGain = SeekBar(this).apply {
             max = 500 // 0.0 to 5.0
@@ -99,7 +95,6 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(sbGain)
 
-        // LPF Seekbar (Smoothing)
         layout.addView(createLabel("Filtro Passa-Basso (Smoothing)"))
         val sbLpf = SeekBar(this).apply {
             max = 100
@@ -133,7 +128,6 @@ class MainActivity : AppCompatActivity() {
         thread = Thread {
             val minBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfigIn, audioFormat)
             
-            // VOICE_COMMUNICATION captures audio optimized for voice and enables AEC if available
             val audioRecord = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                 sampleRate,
@@ -152,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             val buffer = ShortArray(minBufferSize)
-            var lastSample = 0f // For LPF smoothing
+            var lastSample = 0f
 
             try {
                 audioRecord.startRecording()
@@ -162,31 +156,23 @@ class MainActivity : AppCompatActivity() {
                     val readSize = audioRecord.read(buffer, 0, buffer.size)
                     if (readSize > 0) {
                         
-                        // 1. RMS Calculation (Noise Gate)
                         var sum = 0.0
                         for (i in 0 until readSize) {
                             sum += buffer[i].toDouble() * buffer[i].toDouble()
                         }
                         val rms = sqrt(sum / readSize)
 
-                        // 2. Gate Logic
                         if (rms < gateThreshold) {
-                            // Mute the entire buffer if below threshold
                             for (i in 0 until readSize) buffer[i] = 0
                         } else {
-                            // 3. Process Audio (LPF + Gain)
                             for (i in 0 until readSize) {
                                 var sample = buffer[i].toFloat()
                                 
-                                // Gain
                                 sample *= inputGain
 
-                                // LPF (Single pole: Y = Y_old + alpha * (X - Y_old))
-                                // Cutting high frequencies (the "fischio")
                                 sample = lastSample + lpfAlpha * (sample - lastSample)
                                 lastSample = sample
 
-                                // Clipping protection
                                 if (sample > 32767f) sample = 32767f
                                 if (sample < -32768f) sample = -32768f
 
